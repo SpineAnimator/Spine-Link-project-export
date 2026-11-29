@@ -27,6 +27,20 @@ jobs:
           [[ "$(GH_TOKEN="$SOURCE_REPO_TOKEN" gh api repos/vladleopold/3Spine-core --jq '.private')" == "true" ]]
           echo "PRIVATE_SOURCE_READ_ACCESS=ready"
 
+  source-token-storage-write:
+    name: Check whether existing source token can write to storage
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify existing token scope without exposing it
+        shell: bash
+        env:
+          SOURCE_REPO_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_REPO_TOKEN"
+          [[ "$(GH_TOKEN="$SOURCE_REPO_TOKEN" gh api repos/vladleopold/spine --jq '.permissions.push // false')" == "true" ]]
+          echo "EXISTING_SOURCE_TOKEN_CAN_WRITE_STORAGE=true"
+
   storage-write:
     name: Spine storage write access
     runs-on: ubuntu-24.04
