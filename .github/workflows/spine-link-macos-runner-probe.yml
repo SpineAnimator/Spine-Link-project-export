@@ -1,0 +1,62 @@
+name: Spine-Link macOS licensed-editor runner probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/spine-link-macos-runner-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spine-link-macos-runner-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Inspect existing authorized Mac runner without reading credentials
+    runs-on: [self-hosted, macOS, X64, sa-psd-tool-runner]
+    timeout-minutes: 5
+    steps:
+      - name: Check runner host and Spine Editor installation
+        shell: bash
+        env:
+          CONFIGURED_SPINE_CLI: ${{ vars.SPINE_CLI }}
+        run: |
+          set -euo pipefail
+          echo "RUNNER_OS=$RUNNER_OS"
+          echo "RUNNER_ARCH=$RUNNER_ARCH"
+          sw_vers -productVersion
+          candidates=()
+          if [ -n "${CONFIGURED_SPINE_CLI:-}" ]; then
+            candidates+=("$CONFIGURED_SPINE_CLI")
+          fi
+          candidates+=(
+            "/Applications/Spine.app/Contents/MacOS/Spine"
+            "$HOME/Applications/Spine.app/Contents/MacOS/Spine"
+          )
+          editor=""
+          for candidate in "${candidates[@]}"; do
+            if [ -x "$candidate" ]; then
+              editor="$candidate"
+              break
+            fi
+          done
+          if [ -z "$editor" ]; then
+            echo "SPINE_EDITOR_INSTALLED=false"
+            exit 0
+          fi
+          echo "SPINE_EDITOR_INSTALLED=true"
+          if version_output="$(timeout 30 "$editor" --version 2>&1)"; then
+            version="$(printf '%s\n' "$version_output" | grep -Eo '4\.3\.[0-9]+' | head -n1 || true)"
+            if [ -n "$version" ]; then
+              echo "SPINE_EDITOR_VERSION=$version"
+            else
+              echo "SPINE_EDITOR_VERSION=unknown"
+            fi
+          else
+            echo "SPINE_EDITOR_VERSION_CHECK=failed"
+          fi
+          echo "LOCAL_ACTIVATION_PROBE=not-performed"
