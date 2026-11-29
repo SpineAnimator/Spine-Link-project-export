@@ -1,0 +1,55 @@
+name: Read-only Spine storage historical asset probe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/spine-storage-history-assets-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spine-storage-historical-asset-probe
+  cancel-in-progress: false
+
+jobs:
+  search:
+    name: Search public storage Git history for missing YanShi textures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Fetch public storage history without checking out blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --quiet spine-storage
+          git -C spine-storage remote add origin https://github.com/vladleopold/spine.git
+          git -C spine-storage fetch --quiet --filter=blob:none --depth=1000 origin main:refs/remotes/origin/main
+          git -C spine-storage rev-list --all --objects > "$RUNNER_TEMP/storage-objects.txt"
+
+          awk 'BEGIN { IGNORECASE = 1 } /yueya|yanwu3|yw3|baozha|daoguang|hudie|huaban/ { print $2 }' \
+            "$RUNNER_TEMP/storage-objects.txt" | sort -u > "$RUNNER_TEMP/asset-paths.txt"
+
+          count="$(wc -l < "$RUNNER_TEMP/asset-paths.txt" | tr -d ' ')"
+          echo "HISTORICAL_MATCH_COUNT=$count"
+          sed -n '1,250p' "$RUNNER_TEMP/asset-paths.txt" | while IFS= read -r path; do
+            [ -n "$path" ] && echo "HISTORICAL_ASSET_PATH=$path"
+          done
+
+          project_history="$(git -C spine-storage log --all --full-history --format='%H' -- ':(icase,glob)**/YanShi_003_fanji.spine' | sed -n '1p')"
+          if [ -n "$project_history" ]; then
+            echo "YANSHI_SOURCE_HISTORY_FOUND=true"
+            echo "YANSHI_SOURCE_COMMIT=$project_history"
+            git -C spine-storage ls-tree -r --name-only "$project_history" -- library_02/YanShi_003_fanji-2026-11-27T02-08-50-459Z \
+              | sed -n '1,250p' | while IFS= read -r path; do
+                  [ -n "$path" ] && echo "YANSHI_HISTORICAL_FILE=$path"
+                done
+          else
+            echo "YANSHI_SOURCE_HISTORY_FOUND=false"
+          fi
+
+          echo "PUBLIC_STORAGE_READ_ONLY=true"
+          echo "NO_PRIVATE_SOURCE_CHECKOUT=true"
+          echo "NO_ARTIFACT_UPLOAD=true"
