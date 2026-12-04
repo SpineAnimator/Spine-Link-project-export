@@ -95,9 +95,14 @@ jobs:
           echo "access_invalid_credential_rejection=PASS"
           echo "::notice::These invalid-credential probes validate the outer Cloudflare Access boundary. They do not exercise the Worker JWT verifier, because Access must first issue the origin assertion."
 
-      - name: Report JWT verifier test boundary
+      - name: Run Worker JWT verifier source-snapshot regression matrix
+        shell: bash
         run: |
-          echo "worker_jwt_regression_matrix=BLOCKED"
-          echo "reason=An authenticated Access request is required to reach the origin verifier; no OAuth client token or signed Access assertion is available to this runner."
+          set -euo pipefail
+          node --version
+          node --test tests/remoteview-oauth-verifier.test.mjs
+          echo "worker_jwt_verifier_source_snapshot_unit_tests=PASS"
+          echo "live_access_assertion_integration=BLOCKED"
+          echo "reason=This deterministic test uses an ephemeral RSA test key and test JWKS. It validates the verifier logic snapshot, not a Cloudflare-issued assertion or live upstream forwarding."
 
 # Push-triggered probe; no credentials or repository secrets are required.
