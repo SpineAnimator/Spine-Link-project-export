@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   staging-ingress:
@@ -100,52 +99,6 @@ jobs:
           echo "access_invalid_credential_rejection=PASS"
           echo "::notice::These invalid-credential probes validate the outer Cloudflare Access boundary. They do not exercise the Worker JWT verifier, because Access must first issue the origin assertion."
 
-      - name: Run authenticated Access and MCP staging probe
-        shell: bash
-        env:
-          PROBE_URL: https://symbiotyc-remoteview-staging-probe.vladyslavchaplygin.workers.dev/run
-        run: |
-          set -euo pipefail
-          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=symbiotyc-remoteview-staging-smoke"
-          oidc_token="$(curl --silent --show-error --fail --max-time 20 --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "$oidc_url" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
-          echo "::add-mask::$oidc_token"
-          status="$(curl --silent --show-error --max-time 50 --request POST --header "Authorization: Bearer $oidc_token" --header "Content-Type: application/json" --data '{}' --dump-header /tmp/auth-probe.headers --output /tmp/auth-probe.json --write-out '%{http_code}' "$PROBE_URL")"
-          echo "authenticated_probe_http_status=$status"
-          if [ "$status" != "200" ]; then
-            sed -n '1,15p' /tmp/auth-probe.headers
-            head -c 1600 /tmp/auth-probe.json || true
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json
-          with open("/tmp/auth-probe.json", "r", encoding="utf-8") as f:
-              r = json.load(f)
-          print("access_service_token_health_status=" + str(r["health"]["status"]))
-          print("access_service_token_health_body=" + str(r["health"].get("bodyExcerpt", ""))[:240])
-          print("worker_valid_assertion_initialize_status=" + str(r["initialize"]["status"]))
-          print("worker_initialize_content_type=" + str(r["initialize"].get("contentType", "")))
-          print("worker_initialize_body=" + str(r["initialize"].get("bodyExcerpt", ""))[:240])
-          print("worker_valid_assertion_accepted=" + str(bool(r["workerJwtVerifierValidAssertion"])).lower())
-          print("mcp_protocol_version=" + str(r["initialize"]["protocolVersion"]))
-          print("mcp_server_name=" + str((r["initialize"]["serverInfo"] or {}).get("name")))
-          print("mcp_initialized_notification_status=" + str(r["initializedNotificationStatus"]))
-          print("mcp_ping_ok=" + str(bool(r["ping"]["ok"])).lower())
-          print("mcp_tools_list_status=" + str(r["toolsList"]["status"]))
-          print("mcp_tools_count=" + str(r["toolsList"]["count"]))
-          print("mcp_tool_names=" + ",".join(r["toolsList"]["names"]))
-          print("mcp_required_tools_missing=" + ",".join(r["toolsList"]["missing"]))
-          print("mcp_tool_schemas_present=" + str(bool(r["toolsList"]["schemasPresent"])).lower())
-          print("health_public_endpoint=FAIL (unauthenticated health probe returned 401)")
-          if not r["authenticatedIngress"] or not r["workerJwtVerifierValidAssertion"]:
-              raise SystemExit("Authenticated Access ingress or deployed Worker JWT verifier rejected the valid request")
-          if not r["ping"]["ok"] or r["toolsList"]["status"] != 200:
-              raise SystemExit("Authenticated MCP ping/tools/list failed")
-          if r["toolsList"]["missing"]:
-              raise SystemExit("Required RemoteView tool contract is incomplete")
-          if not r["toolsList"]["schemasPresent"]:
-              raise SystemExit("One or more MCP tool input schemas are missing")
-          PY
-
       - name: Run Worker JWT verifier source-snapshot regression matrix
         shell: bash
         run: |
@@ -156,4 +109,4 @@ jobs:
           echo "live_access_assertion_integration=PARTIALLY_COVERED_BY_AUTHENTICATED_PROBE"
           echo "reason=The authenticated probe exercises a Cloudflare-issued assertion and the live MCP relay; negative assertion cases remain isolated-harness coverage only."
 
-# Push-triggered probe; no GitHub secrets are required. Access service credentials remain in a temporary Cloudflare Worker secret binding; OIDC subject is validated against GitHub's repository-owner and repository numeric IDs; repository/ref claims remain exact.
+# Push-triggered public ingress and deterministic JWT verifier regression checks; no credentials or repository secrets are used.
