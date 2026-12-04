@@ -99,3 +99,5 @@ jobs:
         run: |
           echo "worker_jwt_regression_matrix=BLOCKED"
           echo "reason=An authenticated Access request is required to reach the origin verifier; no OAuth client token or signed Access assertion is available to this runner."
+
+# Push-triggered probe; no credentials or repository secrets are required.
