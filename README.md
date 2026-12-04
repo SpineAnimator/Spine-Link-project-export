@@ -1,6 +1,6 @@
 # Public CI/CD execution endpoint
 
-The current default-branch tree contains only this runner wrapper and this README.
+The current default-branch tree contains this runner wrapper, this README, and a public regression harness for the staging Worker JWT verifier. No private application source, libraries, decoders/decompilers, fixtures, PSD files, or orchestration are stored here.
 Application source, libraries, decoders/decompilers, tests, fixtures, PSD files,
 and orchestration belong exclusively in the private `vladleopold/3Spine-core`
 repository and are checked out selectively at runtime.
