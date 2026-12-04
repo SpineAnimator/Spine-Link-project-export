@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/remoteview-oauth-staging-smoke.yml
+      - tests/remoteview-oauth-verifier.test.mjs
   workflow_dispatch:
 
 permissions:
