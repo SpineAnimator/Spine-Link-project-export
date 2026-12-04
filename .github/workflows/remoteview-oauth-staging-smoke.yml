@@ -1,0 +1,101 @@
+name: RemoteView OAuth staging ingress smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/remoteview-oauth-staging-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-ingress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Probe Managed OAuth authorization-server discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://symbiotyc-remoteview-oauth-staging.vladyslavchaplygin.workers.dev"
+          status="$(curl --silent --show-error --max-time 20 --dump-header /tmp/oauth.headers --output /tmp/oauth.json --write-out '%{http_code}' "$base/.well-known/oauth-authorization-server")"
+          echo "oauth_discovery_http_status=$status"
+          if [ "$status" != "200" ]; then
+            sed -n '1,20p' /tmp/oauth.headers
+            head -c 1200 /tmp/oauth.json || true
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          from urllib.parse import urlparse
+          with open("/tmp/oauth.json", "r", encoding="utf-8") as f:
+              metadata = json.load(f)
+          required = ("issuer", "authorization_endpoint", "token_endpoint")
+          missing = [key for key in required if not metadata.get(key)]
+          if missing:
+              raise SystemExit("OAuth metadata missing required fields: " + ", ".join(missing))
+          for key in required:
+              value = metadata[key]
+              if urlparse(value).scheme != "https":
+                  raise SystemExit(f"{key} is not HTTPS")
+          print("oauth_metadata_required_fields=PASS")
+          print("oauth_issuer_host=" + urlparse(metadata["issuer"]).netloc)
+          print("oauth_authorization_host=" + urlparse(metadata["authorization_endpoint"]).netloc)
+          print("oauth_token_host=" + urlparse(metadata["token_endpoint"]).netloc)
+          print("oauth_registration_endpoint_present=" + str(bool(metadata.get("registration_endpoint"))).lower())
+          print("oauth_pkce_methods=" + ",".join(metadata.get("code_challenge_methods_supported", [])))
+          PY
+
+      - name: Verify unauthenticated MCP ingress is challenged
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://symbiotyc-remoteview-oauth-staging.vladyslavchaplygin.workers.dev"
+          status="$(curl --silent --show-error --max-time 20 --request POST --header 'Content-Type: application/json' --header 'Accept: application/json, text/event-stream' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"remoteview-staging-smoke","version":"1.0"}}}' --dump-header /tmp/mcp-unauth.headers --output /tmp/mcp-unauth.body --write-out '%{http_code}' "$base/mcp")"
+          echo "mcp_unauthenticated_http_status=$status"
+          sed -n '1,20p' /tmp/mcp-unauth.headers
+          if [ "$status" != "401" ]; then
+            echo "Expected Cloudflare Access to challenge unauthenticated MCP ingress."
+            head -c 1200 /tmp/mcp-unauth.body || true
+            exit 1
+          fi
+          grep -qi '^www-authenticate:.*bearer' /tmp/mcp-unauth.headers || {
+            echo "Missing Bearer WWW-Authenticate challenge."
+            exit 1
+          }
+          echo "mcp_unauthenticated_access_challenge=PASS"
+
+      - name: Probe health route and reject untrusted credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://symbiotyc-remoteview-oauth-staging.vladyslavchaplygin.workers.dev"
+          health="$(curl --silent --show-error --max-time 20 --dump-header /tmp/health.headers --output /tmp/health.body --write-out '%{http_code}' "$base/health")"
+          echo "health_without_oauth_http_status=$health"
+          sed -n '1,12p' /tmp/health.headers
+          case "$health" in
+            200|401) ;;
+            *) echo "Unexpected health route status"; exit 1 ;;
+          esac
+
+          invalid="$(curl --silent --show-error --max-time 20 --request POST --header 'Authorization: Bearer invalid.jwt.value' --header 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"initialize","params":{}}' --dump-header /tmp/mcp-invalid-bearer.headers --output /tmp/mcp-invalid-bearer.body --write-out '%{http_code}' "$base/mcp")"
+          echo "mcp_invalid_bearer_http_status=$invalid"
+          if [ "$invalid" != "401" ]; then
+            echo "Invalid bearer must not pass the Access boundary."
+            exit 1
+          fi
+          fake_assertion="$(curl --silent --show-error --max-time 20 --request POST --header 'Cf-Access-Jwt-Assertion: eyJhbGciOiJSUzI1NiIsImtpZCI6ImZha2UifQ.eyJpc3MiOiJ3cm9uZyIsImF1ZCI6Indyb25nIiwiZXhwIjo5OTk5OTk5OTk5fQ.invalid' --header 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}' --dump-header /tmp/mcp-fake-assertion.headers --output /tmp/mcp-fake-assertion.body --write-out '%{http_code}' "$base/mcp")"
+          echo "mcp_client_supplied_fake_assertion_http_status=$fake_assertion"
+          if [ "$fake_assertion" != "401" ]; then
+            echo "A client-supplied assertion must not bypass the Access boundary."
+            exit 1
+          fi
+          echo "access_invalid_credential_rejection=PASS"
+          echo "::notice::These invalid-credential probes validate the outer Cloudflare Access boundary. They do not exercise the Worker JWT verifier, because Access must first issue the origin assertion."
+
+      - name: Report JWT verifier test boundary
+        run: |
+          echo "worker_jwt_regression_matrix=BLOCKED"
+          echo "reason=An authenticated Access request is required to reach the origin verifier; no OAuth client token or signed Access assertion is available to this runner."
