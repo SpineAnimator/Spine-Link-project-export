@@ -153,4 +153,4 @@ jobs:
           echo "live_access_assertion_integration=PARTIALLY_COVERED_BY_AUTHENTICATED_PROBE"
           echo "reason=The authenticated probe exercises a Cloudflare-issued assertion and the live MCP relay; negative assertion cases remain isolated-harness coverage only."
 
-# Push-triggered probe; no credentials or repository secrets are required.
+# Push-triggered probe; no GitHub secrets are required. Access service credentials remain in a temporary Cloudflare Worker secret binding.
