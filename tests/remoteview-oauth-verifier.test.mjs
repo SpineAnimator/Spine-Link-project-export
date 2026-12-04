@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 
-globalThis.crypto = webcrypto;
+const crypto = webcrypto;
 
 const TEAM = "falling-mountain-3235.cloudflareaccess.com";
 const ISSUER = "https://" + TEAM;
