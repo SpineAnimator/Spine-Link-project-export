@@ -121,7 +121,10 @@ jobs:
           with open("/tmp/auth-probe.json", "r", encoding="utf-8") as f:
               r = json.load(f)
           print("access_service_token_health_status=" + str(r["health"]["status"]))
+          print("access_service_token_health_body=" + str(r["health"].get("bodyExcerpt", ""))[:240])
           print("worker_valid_assertion_initialize_status=" + str(r["initialize"]["status"]))
+          print("worker_initialize_content_type=" + str(r["initialize"].get("contentType", "")))
+          print("worker_initialize_body=" + str(r["initialize"].get("bodyExcerpt", ""))[:240])
           print("worker_valid_assertion_accepted=" + str(bool(r["workerJwtVerifierValidAssertion"])).lower())
           print("mcp_protocol_version=" + str(r["initialize"]["protocolVersion"]))
           print("mcp_server_name=" + str((r["initialize"]["serverInfo"] or {}).get("name")))
