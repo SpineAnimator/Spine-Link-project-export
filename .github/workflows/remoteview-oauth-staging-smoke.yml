@@ -106,7 +106,7 @@ jobs:
           node --version
           node --test tests/remoteview-oauth-verifier.test.mjs
           echo "worker_jwt_verifier_source_snapshot_unit_tests=PASS"
-          echo "live_access_assertion_integration=PARTIALLY_COVERED_BY_AUTHENTICATED_PROBE"
-          echo "reason=The authenticated probe exercises a Cloudflare-issued assertion and the live MCP relay; negative assertion cases remain isolated-harness coverage only."
+          echo "live_access_assertion_integration=BLOCKED"
+          echo "reason=No authenticated Access session or live Cloudflare-issued Cf-Access-Jwt-Assertion has been exercised against the deployed Worker. This job runs only the deterministic verifier harness."
 
 # Push-triggered public ingress and deterministic JWT verifier regression checks; no credentials or repository secrets are used.
