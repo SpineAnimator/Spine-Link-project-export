@@ -1,0 +1,30 @@
+name: RemoteView protected-resource metadata smoke
+
+on:
+  push:
+    branches:
+      - test/remoteview-protected-resource-smoke-2026-12-09
+    paths:
+      - .github/workflows/remoteview-protected-resource-smoke.yml
+      - tests/remoteview-protected-resource-smoke.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  protected-resource-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Checkout public smoke-test harness
+        uses: actions/checkout@v4
+
+      - name: Run protected-resource metadata and CORS smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 --version
+          python3 tests/remoteview-protected-resource-smoke.py
+
+# Public, read-only probes only. No repository secrets, OAuth registration, or device access.
