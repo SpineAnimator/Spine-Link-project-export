@@ -57,6 +57,30 @@ def validate_protected_resource_metadata(metadata: object) -> tuple[str, list[st
     return resource, hosts
 
 
+def validate_authorization_server_metadata(metadata: object) -> tuple[str, list[str], list[str]]:
+    if not isinstance(metadata, dict):
+        raise ValueError("authorization-server metadata must be a JSON object")
+    for field in ("issuer", "authorization_endpoint", "token_endpoint", "registration_endpoint"):
+        value = metadata.get(field)
+        if not isinstance(value, str) or urlsplit(value).scheme != "https":
+            raise ValueError(field + " must be an HTTPS URL")
+        if urlsplit(value).hostname != EXPECTED_ACCESS_ISSUER_HOST:
+            raise ValueError(field + " is not on the configured Cloudflare Access issuer host")
+    methods = metadata.get("code_challenge_methods_supported")
+    if not isinstance(methods, list) or "S256" not in methods:
+        raise ValueError("OAuth discovery must advertise PKCE S256")
+    grants = metadata.get("grant_types_supported")
+    if not isinstance(grants, list) or not {"authorization_code", "refresh_token"}.issubset(set(grants)):
+        raise ValueError("OAuth discovery must advertise authorization_code and refresh_token grants")
+    responses = metadata.get("response_types_supported")
+    if not isinstance(responses, list) or "code" not in responses:
+        raise ValueError("OAuth discovery must advertise the code response type")
+    scopes = metadata.get("scopes_supported", [])
+    if not isinstance(scopes, list) or any(not isinstance(scope, str) for scope in scopes):
+        raise ValueError("scopes_supported must be an array of strings when present")
+    return metadata["issuer"], grants, scopes
+
+
 class ProtectedResourceMetadataUnitTests(unittest.TestCase):
     def test_extracts_expected_metadata_url_from_oauth_challenge(self):
         headers = (
@@ -79,6 +103,47 @@ class ProtectedResourceMetadataUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not HTTPS"):
             extract_resource_metadata_url(headers)
 
+    def test_accepts_authorization_code_refresh_token_and_pkce_metadata(self):
+        metadata = {
+            "issuer": "https://" + EXPECTED_ACCESS_ISSUER_HOST,
+            "authorization_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/authorize",
+            "token_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/token",
+            "registration_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/register",
+            "code_challenge_methods_supported": ["S256"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "response_types_supported": ["code"],
+            "scopes_supported": ["openid", "email"],
+        }
+        issuer, grants, scopes = validate_authorization_server_metadata(metadata)
+        self.assertEqual(urlsplit(issuer).hostname, EXPECTED_ACCESS_ISSUER_HOST)
+        self.assertIn("refresh_token", grants)
+        self.assertEqual(scopes, ["openid", "email"])
+
+    def test_rejects_authorization_metadata_without_refresh_token_grant(self):
+        metadata = {
+            "issuer": "https://" + EXPECTED_ACCESS_ISSUER_HOST,
+            "authorization_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/authorize",
+            "token_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/token",
+            "registration_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/register",
+            "code_challenge_methods_supported": ["S256"],
+            "grant_types_supported": ["authorization_code"],
+            "response_types_supported": ["code"],
+        }
+        with self.assertRaisesRegex(ValueError, "refresh_token"):
+            validate_authorization_server_metadata(metadata)
+
+    def test_rejects_authorization_metadata_on_wrong_issuer_host(self):
+        metadata = {
+            "issuer": "https://attacker.invalid",
+            "authorization_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/authorize",
+            "token_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/token",
+            "registration_endpoint": "https://" + EXPECTED_ACCESS_ISSUER_HOST + "/register",
+            "code_challenge_methods_supported": ["S256"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
+            "response_types_supported": ["code"],
+        }
+        with self.assertRaisesRegex(ValueError, "issuer is not on"):
+            validate_authorization_server_metadata(metadata)
     def test_accepts_expected_resource_and_cloudflare_authorization_server(self):
         resource, hosts = validate_protected_resource_metadata({
             "resource": BASE + "/mcp",
@@ -108,6 +173,25 @@ def header_value(headers: str, name: str) -> str | None:
 def live_smoke() -> None:
     with tempfile.TemporaryDirectory(prefix="remoteview-smoke-") as temp:
         work = Path(temp)
+        discovery_headers = work / "oauth.headers"
+        discovery_body = work / "oauth.json"
+        code, stdout, stderr = run_curl([
+            "curl", "--silent", "--show-error", "--max-time", "20",
+            "--dump-header", str(discovery_headers),
+            "--output", str(discovery_body),
+            "--write-out", "%{http_code}",
+            BASE + "/.well-known/oauth-authorization-server",
+        ])
+        if code != 0:
+            raise RuntimeError("OAuth discovery request failed: " + stderr[:300])
+        if stdout.strip() != "200":
+            raise AssertionError("OAuth discovery must return 200, observed " + stdout.strip())
+        issuer, grants, scopes = validate_authorization_server_metadata(json.loads(discovery_body.read_text(encoding="utf-8")))
+        print("oauth_discovery_status=200")
+        print("oauth_issuer_host=" + urlsplit(issuer).hostname)
+        print("oauth_grants_supported=" + ",".join(grants))
+        print("oauth_scopes_supported=" + (",".join(scopes) if scopes else "not_advertised"))
+        print("oauth_authorization_metadata_validation=PASS")
         challenge_headers = work / "challenge.headers"
         challenge_body = work / "challenge.body"
         payload = json.dumps({
