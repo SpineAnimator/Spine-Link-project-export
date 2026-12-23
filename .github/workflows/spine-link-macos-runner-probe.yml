@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: spine-link-macos-runner-probe
+  group: spine-link-ubuntu-runner-policy-probe
   cancel-in-progress: false
 
 jobs:
