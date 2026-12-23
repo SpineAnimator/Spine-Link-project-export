@@ -1,4 +1,4 @@
-name: Spine-Link GitHub-hosted macOS capability probe
+name: Spine-Link GitHub-hosted Ubuntu runner policy probe
 
 on:
   push:
@@ -16,49 +16,17 @@ concurrency:
 
 jobs:
   probe:
-    name: Inspect GitHub-hosted macOS image without accessing the iMac
-    runs-on: macos-latest
+    name: Verify public Ubuntu runner; no iMac or licensed-editor access
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check runner host and Spine Editor installation
+      - name: Check public Ubuntu runner policy
         shell: bash
-        env:
-          CONFIGURED_SPINE_CLI: ${{ vars.SPINE_CLI }}
         run: |
           set -euo pipefail
           echo "RUNNER_OS=$RUNNER_OS"
           echo "RUNNER_ARCH=$RUNNER_ARCH"
-          echo "SPINE_EDITOR_CHECK_SCOPE=github-hosted-runner-only; not an iMac or licensed-editor proof"
-          sw_vers -productVersion
-          candidates=()
-          if [ -n "${CONFIGURED_SPINE_CLI:-}" ]; then
-            candidates+=("$CONFIGURED_SPINE_CLI")
-          fi
-          candidates+=(
-            "/Applications/Spine.app/Contents/MacOS/Spine"
-            "$HOME/Applications/Spine.app/Contents/MacOS/Spine"
-          )
-          editor=""
-          for candidate in "${candidates[@]}"; do
-            if [ -x "$candidate" ]; then
-              editor="$candidate"
-              break
-            fi
-          done
-          if [ -z "$editor" ]; then
-            echo "SPINE_EDITOR_INSTALLED=false"
-            exit 0
-          fi
-          echo "SPINE_EDITOR_INSTALLED=true"
-          if version_output="$(timeout 30 "$editor" --version 2>&1)"; then
-            version="$(printf '%s\n' "$version_output" | grep -Eo '4\.3\.[0-9]+' | head -n1 || true)"
-            if [ -n "$version" ]; then
-              echo "SPINE_EDITOR_VERSION=$version"
-            else
-              echo "SPINE_EDITOR_VERSION=unknown"
-            fi
-          else
-            echo "SPINE_EDITOR_VERSION_CHECK=failed"
-          fi
-          echo "LOCAL_ACTIVATION_PROBE=not-performed"
-          echo "SPINE_EDITOR_PROOF=not-established-by-hosted-runner"
+          echo "SPINE_EDITOR_CHECK_SCOPE=not-performed"
+          cat /etc/os-release
+          uname -a
+          echo "SPINE_EDITOR_PROOF=not-established; this CI job does not access the iMac"
