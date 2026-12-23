@@ -1,4 +1,4 @@
-name: Spine-Link macOS licensed-editor runner probe
+name: Spine-Link GitHub-hosted macOS capability probe
 
 on:
   push:
@@ -16,8 +16,8 @@ concurrency:
 
 jobs:
   probe:
-    name: Inspect existing authorized Mac runner without reading credentials
-    runs-on: [self-hosted, macOS, X64, sa-psd-tool-runner]
+    name: Inspect GitHub-hosted macOS image without accessing the iMac
+    runs-on: macos-latest
     timeout-minutes: 5
     steps:
       - name: Check runner host and Spine Editor installation
@@ -28,6 +28,7 @@ jobs:
           set -euo pipefail
           echo "RUNNER_OS=$RUNNER_OS"
           echo "RUNNER_ARCH=$RUNNER_ARCH"
+          echo "SPINE_EDITOR_CHECK_SCOPE=github-hosted-runner-only; not an iMac or licensed-editor proof"
           sw_vers -productVersion
           candidates=()
           if [ -n "${CONFIGURED_SPINE_CLI:-}" ]; then
@@ -60,3 +61,4 @@ jobs:
             echo "SPINE_EDITOR_VERSION_CHECK=failed"
           fi
           echo "LOCAL_ACTIVATION_PROBE=not-performed"
+          echo "SPINE_EDITOR_PROOF=not-established-by-hosted-runner"
